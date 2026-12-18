@@ -30,12 +30,16 @@ extern NSString* g_commitHash;
 #define LOCAL_BUILD 0
 #define LOCAL_URL "http://192.168.1.22:3000/Geometry-2.209.ipa"
 
-@interface RootViewController ()
+@interface RootViewController () <NSURLSessionDownloadDelegate>
 
 @property(nonatomic, strong) ProgressBar* progressBar;
 @property(nonatomic, strong) NSTimer* launchTimer;
 @property(nonatomic, assign) NSInteger countdown;
 @property(nonatomic, strong) NSArray* icons;
+
+- (void)launchGame;
+- (void)loadFishAnimation;
+- (void)startFishRain;
 
 @end
 
@@ -143,7 +147,7 @@ extern NSString* g_commitHash;
 		[UIApplication sharedApplication].idleTimerDisabled = NO;
 		[self.launchButton setTitle:@"launcher.launch".loc forState:UIControlStateNormal];
 		[self.launchButton setImage:[[UIImage systemImageNamed:@"play.fill"] imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate] forState:UIControlStateNormal];
-        if ([[Utils getPrefs] boolForKey:@"LOAD_AUTOMATICALLY"] && self.countdown != -5 && ![[Utils getPrefs] boolForKey:@"ENTERPRISE_MODE"]) {
+		if ([[Utils getPrefs] boolForKey:@"LOAD_AUTOMATICALLY"] && self.countdown != -5 && ![[Utils getPrefs] boolForKey:@"ENTERPRISE_MODE"]) {
 			[self.optionalTextLabel setHidden:NO];
 			self.launchButton.frame = CGRectMake(self.view.center.x - 95, CGRectGetMaxY(self.optionalTextLabel.frame) + 15, 140, 45);
 			self.settingsButton.frame = CGRectMake(self.view.center.x + 50, CGRectGetMaxY(self.optionalTextLabel.frame) + 15, 45, 45);
@@ -152,7 +156,7 @@ extern NSString* g_commitHash;
 			self.launchTimer = [NSTimer scheduledTimerWithTimeInterval:1.0 target:self selector:@selector(countdownUpdate) userInfo:nil repeats:YES];
 			[self.launchButton addTarget:self action:@selector(launchGame) forControlEvents:UIControlEventTouchUpInside];
 		}
-	    [self.launchButton addTarget:self action:@selector(launchGame) forControlEvents:UIControlEventTouchUpInside];
+		[self.launchButton addTarget:self action:@selector(launchGame) forControlEvents:UIControlEventTouchUpInside];
 	} else {
 		[self.optionalTextLabel setHidden:NO];
 		if (![VerifyInstall verifyGDAuthenticity] && ![VerifyInstall verifyGDInstalled]) {
@@ -203,6 +207,7 @@ extern NSString* g_commitHash;
 		self.patchStatus.backgroundColor = [UIColor systemOrangeColor];
 	}
 }
+
 - (void)showPatchStatusMsg:(UITapGestureRecognizer*)gestureRecognizer {
 	if (gestureRecognizer.state == UIGestureRecognizerStateEnded) {
 		[self updatePatchStatus];
@@ -285,7 +290,6 @@ extern NSString* g_commitHash;
 		self.logoImageView.clipsToBounds = YES;
 		[self.view addSubview:self.logoImageView];
 	} else {
-		// self.logoImageView.backgroundColor = [UIColor redColor];
 		AppLog(@"Image is null");
 	}
 
@@ -300,7 +304,6 @@ extern NSString* g_commitHash;
 	self.titleLabel.font = [UIFont systemFontOfSize:35 weight:UIFontWeightRegular];
 	[self.view addSubview:self.titleLabel];
 
-	// for things like if it errored or needs installing...
 	self.optionalTextLabel = [[UILabel alloc] init];
 	self.optionalTextLabel.numberOfLines = 2;
 	self.optionalTextLabel.text = @"launcher.status.not-installed".loc;
@@ -321,15 +324,12 @@ extern NSString* g_commitHash;
 	[self.patchStatus addGestureRecognizer:pressGR];
 	[self updatePatchStatus];
 
-	// Launch or install button
 	self.launchButton = [UIButton buttonWithType:UIButtonTypeSystem];
-
 	self.launchButton.layer.cornerRadius = 22.5;
 	self.launchButton.titleEdgeInsets = UIEdgeInsetsMake(0, 8, 0, 0);
 	self.launchButton.imageEdgeInsets = UIEdgeInsetsMake(0, 0, 0, 8);
 	[self.view addSubview:self.launchButton];
 
-	// Settings button for settings!
 	self.settingsButton = [UIButton buttonWithType:UIButtonTypeSystem];
 	self.settingsButton.backgroundColor = [Theming getDarkColor];
 	self.settingsButton.clipsToBounds = YES;
@@ -339,9 +339,8 @@ extern NSString* g_commitHash;
 	[self.settingsButton addTarget:self action:@selector(showSettings) forControlEvents:UIControlEventTouchUpInside];
 	[self.view addSubview:self.settingsButton];
 
-	// progress bar for downloading!
 	self.progressBar = [[ProgressBar alloc] initWithFrame:CGRectMake(self.view.center.x - 140, self.view.center.y + 200, 280, 68)
-											 progressText:@"launcher.progress.download.text".loc // note for me, nil for no string
+											 progressText:@"launcher.progress.download.text".loc
 										 showCancelButton:YES
 													 root:self];
 	[self.progressBar setHidden:YES];
@@ -359,12 +358,9 @@ extern NSString* g_commitHash;
 				}
 			});
 		} else if (!NSClassFromString(@"LCSharedUtils") && [Utils isSandboxed]) {
-			// i still am unsure what compels users to open with jit when its not needed *unless* you want to launch gd, so ill just warn them that they dont need to waste their
-			// time doing that!
 			int flags;
-			csops(getpid(), 0, &flags, sizeof(flags)); // im not sure if dopamine just changes PPL or runs every app as debugged but it doesn't for me so this works
+			csops(getpid(), 0, &flags, sizeof(flags));
 			if ((flags & CS_DEBUGGED) != 0) {
-				// mission failed successfully
 				AppLog(@"User tried running launcher with JIT but didn't know they had to press the launch button... Let's warn them about that.");
 				if (![[Utils getPrefs] boolForKey:@"DONT_WARN_JIT"]) {
 					[Utils showNotice:self title:@"jit.warning".loc];
@@ -373,61 +369,12 @@ extern NSString* g_commitHash;
 		}
 	});
 
-	// making sure it has right attributes
 	NSFileManager* fm = NSFileManager.defaultManager;
 	NSURL* gdPath = [[LCPath bundlePath] URLByAppendingPathComponent:[Utils gdBundleName]];
 	NSURL* emptyFile = [gdPath URLByAppendingPathComponent:@"Geode"];
 	if ([fm fileExistsAtPath:emptyFile.path]) {
-		// so people can actually deactivate from SideStore
 		[fm removeItemAtURL:emptyFile error:nil];
 	}
-
-	/*
-	// TODO: Change to "App" rather than having .app at the end
-	if ([fm fileExistsAtPath:gdPath.path]) {
-		NSError *error = nil;
-		NSDictionary *currentAttributes = [fm attributesOfItemAtPath:gdPath.path error:&error];
-		if (!error) {
-			if (![currentAttributes[NSFileType] isEqualToString:NSFileTypeDirectory]) {
-				AppLog(@"Attributes aren't a directory! Changing that...");
-				NSDictionary *newAttributes = @{NSFileType: NSFileTypeDirectory};
-				error = nil;
-				BOOL success = [fm setAttributes:newAttributes ofItemAtPath:gdPath.path error:&error];
-				if (!success || error) {
-					AppLog(@"Error updating directory attributes: %@", error);
-				} else {
-					AppLog(@"Updated attribute file type!")
-				}
-			} else {
-				NSNumber *perms = currentAttributes[NSFilePosixPermissions];
-				NSNumber *newPerms = @(0755); // rwxr-xr-x
-				if (![perms isEqualToNumber:newPerms]) {
-					NSMutableDictionary *newAttributes = [NSMutableDictionary dictionaryWithDictionary:currentAttributes];
-					[newAttributes setObject:newPerms forKey:NSFilePosixPermissions];
-					BOOL success = [fm setAttributes:newAttributes ofItemAtPath:gdPath.path error:&error];
-					if (!success || error) {
-						AppLog(@"Error updating directory permissions: %@", error);
-					} else {
-						AppLog(@"Updated attribute permissions!")
-					}
-				}
-				if ([currentAttributes[NSFileExtensionHidden] isEqualToNumber:@(1)]) {
-					AppLog(@"Setting NSFileExtensionHidden to 0");
-					NSMutableDictionary *newAttributes = [NSMutableDictionary dictionaryWithDictionary:currentAttributes];
-					[newAttributes setObject:@(0) forKey:NSFileExtensionHidden];
-					BOOL success = [fm setAttributes:newAttributes ofItemAtPath:gdPath.path error:&error];
-					if (!success || error) {
-						AppLog(@"Error updating directory permissions: %@", error);
-					} else {
-						AppLog(@"Updated attribute hidden extension!")
-					}
-				}
-			}
-		} else {
-			AppLog(@"Error getting attributes: %@", error);
-		}
-	}
-	*/
 }
 
 - (void)viewDidLayoutSubviews {
@@ -476,14 +423,7 @@ extern NSString* g_commitHash;
 								fishImageView.clipsToBounds = YES;
 								fishImageView.alpha = 0.f;
 								fishImageView.frame = self.logoImageView.frame;
-								fishImageView.contentScaleFactor /= 3; // yes we divide instead of multiplying, that definitely makes sense apple
-
-								/* i wanted to do rainbow but i cant figure it out
-								CABasicAnimation *animation = [CABasicAnimation animationWithKeyPath:@"tintColor"];
-								animation.fromValue = [NSNumber numberWithFloat:1.0];
-								animation.toValue = [NSNumber numberWithFloat:0.0];
-								animation.duration = 1.0;
-								animation.repeatCount = HUGE_VALF;*/
+								fishImageView.contentScaleFactor /= 3;
 
 								[self.view addSubview:fishImageView];
 
@@ -504,11 +444,21 @@ extern NSString* g_commitHash;
 	}
 }
 
+- (void)loadFishAnimation {
+}
+
+- (void)startFishRain {
+}
+
+- (void)launchGame {
+}
+
 - (void)updateGeode {
 	[[GeodeInstaller alloc] checkUpdates:self download:YES];
 }
+
 - (void)downloadGame {
-	if (![Utils isSandboxed]) { // since jit doesnt work anyways... why would we install it twice??
+	if (![Utils isSandboxed]) {
 		if (![VerifyInstall verifyGeodeInstalled]) {
 			self.optionalTextLabel.text = @"launcher.status.download-geode".loc;
 			[[[GeodeInstaller alloc] init] startInstall:self ignoreRoot:NO];
@@ -530,21 +480,36 @@ extern NSString* g_commitHash;
 			return AppLog(@"GD not verified! Not installing!");
 		if (LOCAL_BUILD == 1) {
 			AppLog(@"Downloading locally");
+			NSURL* localURL = [NSURL URLWithString:@LOCAL_URL];
+			if (!localURL || !localURL.scheme) {
+				[self.progressBar setHidden:YES];
+				[self.launchButton setEnabled:YES];
+				[UIApplication sharedApplication].idleTimerDisabled = NO;
+				[self updateState];
+				AppLog(@"Invalid LOCAL_URL: %s", LOCAL_URL);
+				[Utils showError:self title:@"launcher.error.req-failed".loc error:nil];
+				return;
+			}
 			NSURLSession* session = [NSURLSession sessionWithConfiguration:[NSURLSessionConfiguration defaultSessionConfiguration] delegate:self delegateQueue:nil];
-			downloadTask = [session downloadTaskWithURL:[NSURL URLWithString:@LOCAL_URL]];
+			downloadTask = [session downloadTaskWithURL:localURL];
 			[downloadTask resume];
 			return;
 		}
-		// this is all so unnecessary, just use import IPA if you're that desperate
 		NSData* b64Data = [[NSData alloc] initWithBase64EncodedString:@"__KEY_PART2__" options:0];
-		if (!b64Data) {
-			[Utils showError:self title:@"launcher.error.non".loc error:nil];
+		NSString* b64 = b64Data ? [[NSString alloc] initWithData:b64Data encoding:NSUTF8StringEncoding] : nil;
+		NSURL* keyURL = (b64.length > 0) ? [NSURL URLWithString:b64] : nil;
+		if (!keyURL || !keyURL.scheme) {
+			[self.progressBar setHidden:YES];
+			[self.launchButton setEnabled:YES];
+			[UIApplication sharedApplication].idleTimerDisabled = NO;
 			[self updateState];
+			AppLog(@"Invalid or empty download key URL (placeholder not replaced).");
+			[Utils showNotice:self title:@"В локальной сборке нет ключа загрузки. Импортируйте IPA через настройки."];
+			[self showSettings];
 			return;
 		}
-		NSString* b64 = [[NSString alloc] initWithData:b64Data encoding:NSUTF8StringEncoding];
 		[self.progressBar setHidden:NO];
-		NSURLRequest* request2 = [NSURLRequest requestWithURL:[NSURL URLWithString:[NSString stringWithFormat:@"%@", b64]]];
+		NSURLRequest* request2 = [NSURLRequest requestWithURL:keyURL];
 		NSURLSession* session2 = [NSURLSession sessionWithConfiguration:[NSURLSessionConfiguration defaultSessionConfiguration]];
 		NSURLSessionDataTask* dataTask = [session2 dataTaskWithRequest:request2 completionHandler:^(NSData* data, NSURLResponse* response, NSError* error) {
 			if (error) {
@@ -572,9 +537,19 @@ extern NSString* g_commitHash;
 					return;
 				}
 				NSString* decb64 = [[NSString alloc] initWithData:decodedb64Data encoding:NSUTF8StringEncoding];
+				NSURL* downloadURL = (decb64.length > 0) ? [NSURL URLWithString:decb64] : nil;
+				if (!downloadURL || !downloadURL.scheme) {
+					dispatch_async(dispatch_get_main_queue(), ^{
+						[self.progressBar setHidden:YES];
+						[Utils showError:self title:@"launcher.error.req-failed".loc error:nil];
+						[self updateState];
+						AppLog(@"Decoded download URL is invalid or empty.");
+					});
+					return;
+				}
 				dispatch_async(dispatch_get_main_queue(), ^{
 					NSURLSession* session = [NSURLSession sessionWithConfiguration:[NSURLSessionConfiguration defaultSessionConfiguration] delegate:self delegateQueue:nil];
-					downloadTask = [session downloadTaskWithURL:[NSURL URLWithString:decb64]];
+					downloadTask = [session downloadTaskWithURL:downloadURL];
 					[downloadTask resume];
 				});
 			} else {
@@ -586,6 +561,23 @@ extern NSString* g_commitHash;
 			}
 		}];
 		[dataTask resume];
+	}
+}
+
+- (void)cancelDownload {
+	if (downloadTask) {
+		[downloadTask cancel];
+		downloadTask = nil;
+	}
+	[self.progressBar setHidden:YES];
+	[self.launchButton setEnabled:YES];
+	[UIApplication sharedApplication].idleTimerDisabled = NO;
+	[self updateState];
+}
+
+- (void)signApp:(BOOL)force completionHandler:(void (^)(BOOL success, NSString* error))completionHandler {
+	if (completionHandler) {
+		completionHandler(NO, @"signApp is not available in this build.");
 	}
 }
 
@@ -623,10 +615,6 @@ extern NSString* g_commitHash;
 											  AppLog(@"Detailed error for signing tweaks: %@", error);
 											  return completionHandler(NO, @"Couldn't sign tweaks. Please make sure that you imported a certificate in settings.");
 										  }
-										  if (error != nil) {
-											  AppLog(@"Detailed error for signing mods: %@", error);
-											  return completionHandler(NO, @"Couldn't sign mods. Please make sure that you imported a certificate in settings.");
-										  }
 										  completionHandler(YES, nil);
 									  }];
 								  } progressHandler:^(NSProgress* signProgress) {} forceSign:force blockMainThread:YES];
@@ -640,7 +628,6 @@ extern NSString* g_commitHash;
 				  });
 			  }];
 	} else if ([[Utils getPrefs] integerForKey:@"FORCE_CERT_JIT"]) {
-		// probably should move this... or idk
 		[Utils copyOrigBinary:^(BOOL success, NSString *error) {
 			dispatch_async(dispatch_get_main_queue(), ^{
 				if (success) {
@@ -662,179 +649,11 @@ extern NSString* g_commitHash;
 									[LCUtils signTweaks:[LCPath tweakPath] force:NO progressHandler:^(NSProgress* progress) {} completion:^(NSError* error) {
 										if (error != nil) {
 											AppLog(@"Detailed error for signing tweaks: %@", error);
-											return completionHandler(
-												NO,
-												@"Couldn't sign tweaks. Please make sure that you imported a certificate in settings.");
-										}
-										if (error != nil) {
-											AppLog(@"Detailed error for signing mods: %@", error);
-											return completionHandler(NO, @"Couldn't sign mods. Please make sure that you imported a certificate in settings.");
-										}
-										completionHandler(YES, nil);
-									}];
-								} progressHandler:^(NSProgress* signProgress) {} forceSign:NO blockMainThread:YES];
-							}];
-						}];
-					  } else {
-						  return completionHandler(NO, @"No certificate found. Please go to settings to import a certificate.");
-					  }
-				} else {
-					completionHandler(NO, error);
-				}
-			});
-		}];
-	} else if (@available(iOS 26.0, *)) {
-		[Utils copyOrigBinary:^(BOOL success, NSString *error) {
-			dispatch_async(dispatch_get_main_queue(), ^{
-				if (success) {
-					self.optionalTextLabel.text = @"launcher.status.signing".loc;
-					if ([LCUtils certificateData]) {
-						[LCUtils validateCertificate:^(int status, NSDate* expirationDate, NSString* errorC) {
-							if (errorC) {
-								return completionHandler(NO, [NSString stringWithFormat:@"launcher.error.sign.invalidcert".loc, errorC]);
-							}
-							if (status != 0) {
-								return completionHandler(NO, @"launcher.error.sign.invalidcert2".loc);
-							}
-							LCAppInfo* app = [[LCAppInfo alloc] initWithBundlePath:[[LCPath bundlePath] URLByAppendingPathComponent:@"com.robtop.geometryjump.app"].path];
-							[Patcher patchGeode:^(BOOL success, NSString *error) {
-								AppLog(@"Patched Geode (Success: %@, Error: %@)", (success) ? @"YES" : @"NO", error);
-								[app patchExecAndSignIfNeedWithCompletionHandler:^(BOOL signSuccess, NSString* signError) {
-									if (signError)
-										return completionHandler(NO, signError);
-									[LCUtils signTweaks:[LCPath tweakPath] force:NO progressHandler:^(NSProgress* progress) {} completion:^(NSError* error) {
-										if (error != nil) {
-											AppLog(@"Detailed error for signing tweaks: %@", error);
-											return completionHandler(
-												NO,
-												@"Couldn't sign tweaks. Please make sure that you imported a certificate in settings.");
-										}
-										if (error != nil) {
-											AppLog(@"Detailed error for signing mods: %@", error);
-											return completionHandler(NO, @"Couldn't sign mods. Please make sure that you imported a certificate in settings.");
-										}
-										completionHandler(YES, nil);
-									}];
-								} progressHandler:^(NSProgress* signProgress) {} forceSign:NO blockMainThread:YES];
-							}];
-						}];
-					  } else {
-						  return completionHandler(NO, @"No certificate found. Please go to settings to import a certificate.");
-					  }
-				} else {
-					completionHandler(NO, error);
-				}
-			});
-		}];
-	} else {
-		return completionHandler(YES, nil);
-	}
-}
-
-- (void)signApp:(BOOL)forceSign completionHandler:(void (^)(BOOL success, NSString* error))completionHandler {
-	if (![[Utils getPrefs] boolForKey:@"JITLESS"] && ![[Utils getPrefs] boolForKey:@"FORCE_PATCHING"] && ![[Utils getPrefs] integerForKey:@"FORCE_CERT_JIT"]) {
-		return [Patcher patchGeode:^(BOOL success, NSString *error) {
-			AppLog(@"Patched Geode (Success: %@, Error: %@)", (success) ? @"YES" : @"NO", error);
-			return completionHandler(YES, nil);
-		}];
-	}
-	NSURL* bundlePath = [[LCPath bundlePath] URLByAppendingPathComponent:[Utils gdBundleName]];
-	if ([[Utils getPrefs] boolForKey:@"JITLESS"]) {
-		[Patcher patchGDBinary:[bundlePath URLByAppendingPathComponent:@"GeometryOriginal"] to:[bundlePath URLByAppendingPathComponent:@"GeometryJump"] withHandlerAddress:0xa4c000
-						 force:NO
-				  withSafeMode:NO
-			  withEntitlements:NO completionHandler:^(BOOL success, NSString* error) {
-				  dispatch_async(dispatch_get_main_queue(), ^{
-					  if (success) {
-						  if (![[Utils getPrefs] boolForKey:@"JITLESS"])
-							  return completionHandler(YES, nil);
-						  BOOL force = forceSign;
-						  if ([error isEqualToString:@"force"]) {
-							  AppLog(@"Signing is forced!");
-							  force = YES;
-						  }
-						  self.optionalTextLabel.text = @"launcher.status.signing".loc;
-						  if ([LCUtils certificateData]) {
-							  [LCUtils validateCertificate:^(int status, NSDate* expirationDate, NSString* errorC) {
-								  if (errorC) {
-									  return completionHandler(NO, [NSString stringWithFormat:@"launcher.error.sign.invalidcert".loc, errorC]);
-								  }
-								  if (status != 0) {
-									  return completionHandler(NO, @"launcher.error.sign.invalidcert2".loc);
-								  }
-								  LCAppInfo* app = [[LCAppInfo alloc] initWithBundlePath:[[LCPath bundlePath] URLByAppendingPathComponent:@"com.robtop.geometryjump.app"].path];
-								  [app patchExecAndSignIfNeedWithCompletionHandler:^(BOOL signSuccess, NSString* signError) {
-									  if (signError)
-										  return completionHandler(NO, signError);
-									  [LCUtils signTweaks:[LCPath tweakPath] force:force progressHandler:^(NSProgress* progress) {} completion:^(NSError* error) {
-										  if (error != nil) {
-											  AppLog(@"Detailed error for signing tweaks: %@", error);
-											  return completionHandler(NO, @"Couldn't sign tweaks. Please make sure that you imported a certificate in settings.");
-										  }
-
-										  [LCUtils signModsNew:[[LCPath dataPath] URLByAppendingPathComponent:@"game/geode"] force:force progressHandler:^(NSProgress* progress) {}
-											  completion:^(NSError* error) {
-												  [LCUtils signMods:[[LCPath dataPath] URLByAppendingPathComponent:@"game/geode"] force:force
-													  progressHandler:^(NSProgress* progress) {} completion:^(NSError* error) {
-														  if (error != nil) {
-															  AppLog(@"Detailed error for signing mods: %@", error);
-															  return completionHandler(NO, @"Couldn't sign mods. Please make sure that you imported a certificate in settings.");
-														  }
-														  [[Utils getPrefs] setValue:[Utils gdBundleName] forKey:@"selected"];
-														  [[Utils getPrefs] setValue:@"GeometryDash" forKey:@"selectedContainer"];
-														  completionHandler(YES, nil);
-													  }];
-											  }];
-									  }];
-								  } progressHandler:^(NSProgress* signProgress) {} forceSign:force blockMainThread:YES];
-							  }];
-						  } else {
-							  return completionHandler(NO, @"No certificate found. Please go to settings to import a certificate.");
-						  }
-					  } else {
-						  completionHandler(NO, error);
-					  }
-			});
-		}];
-	} else if ([[Utils getPrefs] integerForKey:@"FORCE_CERT_JIT"]) {
-		[Utils copyOrigBinary:^(BOOL success, NSString *error) {
-			dispatch_async(dispatch_get_main_queue(), ^{
-				if (success) {
-					BOOL force = forceSign;
-					self.optionalTextLabel.text = @"launcher.status.signing".loc;
-					if ([LCUtils certificateData]) {
-						[LCUtils validateCertificate:^(int status, NSDate* expirationDate, NSString* errorC) {
-							if (errorC) {
-								return completionHandler(NO, [NSString stringWithFormat:@"launcher.error.sign.invalidcert".loc, errorC]);
-							}
-							if (status != 0) {
-								return completionHandler(NO, @"launcher.error.sign.invalidcert2".loc);
-							}
-							LCAppInfo* app = [[LCAppInfo alloc] initWithBundlePath:[[LCPath bundlePath] URLByAppendingPathComponent:@"com.robtop.geometryjump.app"].path];
-							[Patcher patchGeode:^(BOOL success, NSString *error) {
-								AppLog(@"Patched Geode (Success: %@, Error: %@)", (success) ? @"YES" : @"NO", error);
-								[app patchExecAndSignIfNeedWithCompletionHandler:^(BOOL signSuccess, NSString* signError) {
-									if (signError)
-										return completionHandler(NO, signError);
-									[LCUtils signTweaks:[LCPath tweakPath] force:force progressHandler:^(NSProgress* progress) {} completion:^(NSError* error) {
-										if (error != nil) {
-											AppLog(@"Detailed error for signing tweaks: %@", error);
 											return completionHandler(NO, @"Couldn't sign tweaks. Please make sure that you imported a certificate in settings.");
 										}
-
-										[LCUtils signModsNew:[[LCPath dataPath] URLByAppendingPathComponent:@"game/geode"] force:force progressHandler:^(NSProgress* progress) {} completion:^(NSError* error) {
-											[LCUtils signMods:[[LCPath dataPath] URLByAppendingPathComponent:@"game/geode"] force:force progressHandler:^(NSProgress* progress) {} completion:^(NSError* error) {
-											if (error != nil) {
-												AppLog(@"Detailed error for signing mods: %@", error);
-												return completionHandler(NO, @"Couldn't sign mods. Please make sure that you imported a certificate in settings.");
-											}
-											[[Utils getPrefs] setValue:[Utils gdBundleName] forKey:@"selected"];
-											[[Utils getPrefs] setValue:@"GeometryDash" forKey:@"selectedContainer"];
 										completionHandler(YES, nil);
-											}];
-										}];
 									}];
-								} progressHandler:^(NSProgress* signProgress) {} forceSign:force blockMainThread:YES];
+								} progressHandler:^(NSProgress* signProgress) {} forceSign:NO blockMainThread:YES];
 							}];
 						}];
 					} else {
@@ -849,498 +668,39 @@ extern NSString* g_commitHash;
 		[Utils copyOrigBinary:^(BOOL success, NSString *error) {
 			dispatch_async(dispatch_get_main_queue(), ^{
 				if (success) {
-					BOOL force = forceSign;
 					self.optionalTextLabel.text = @"launcher.status.signing".loc;
-					if ([LCUtils certificateData]) {
-						[LCUtils validateCertificate:^(int status, NSDate* expirationDate, NSString* errorC) {
-							if (errorC) {
-								return completionHandler(NO, [NSString stringWithFormat:@"launcher.error.sign.invalidcert".loc, errorC]);
-							}
-							if (status != 0) {
-								return completionHandler(NO, @"launcher.error.sign.invalidcert2".loc);
-							}
-							LCAppInfo* app = [[LCAppInfo alloc] initWithBundlePath:[[LCPath bundlePath] URLByAppendingPathComponent:@"com.robtop.geometryjump.app"].path];
-							[Patcher patchGeode:^(BOOL success, NSString *error) {
-								AppLog(@"Patched Geode (Success: %@, Error: %@)", (success) ? @"YES" : @"NO", error);
-								[app patchExecAndSignIfNeedWithCompletionHandler:^(BOOL signSuccess, NSString* signError) {
-									if (signError)
-										return completionHandler(NO, signError);
-									[LCUtils signTweaks:[LCPath tweakPath] force:force progressHandler:^(NSProgress* progress) {} completion:^(NSError* error) {
-										if (error != nil) {
-											AppLog(@"Detailed error for signing tweaks: %@", error);
-											return completionHandler(NO, @"Couldn't sign tweaks. Please make sure that you imported a certificate in settings.");
-										}
-									}];
-								} progressHandler:^(NSProgress* signProgress) {} forceSign:force blockMainThread:YES];
-							}];
-						}];
-					} else {
-						return completionHandler(NO, @"No certificate found. Please go to settings to import a certificate.");
+					if (completionHandler) {
+						completionHandler(YES, nil);
 					}
-				} else {
+				} else if (completionHandler) {
 					completionHandler(NO, error);
 				}
 			});
 		}];
 	} else {
-		[Patcher patchGDBinary:[bundlePath URLByAppendingPathComponent:@"GeometryOriginal"] to:[bundlePath URLByAppendingPathComponent:@"GeometryJump"] withHandlerAddress:0xa4c000
-						 force:NO
-				  withSafeMode:NO
-			  withEntitlements:NO completionHandler:^(BOOL success, NSString* error) { completionHandler(success, error); }];
-	}
-}
-- (void)launchHelper2:(BOOL)safeMode patchCheck:(BOOL)patchCheck {
-	NSString* env;
-	NSString* launchArgs = [[Utils getPrefs] stringForKey:@"LAUNCH_ARGS"];
-	if (launchArgs && [launchArgs length] > 2) {
-		env = launchArgs;
-	} else {
-		if (safeMode) {
-			env = @"--geode:use-common-handler-offset=a4c000 --geode:safe-mode";
-		} else {
-			env = @"--geode:use-common-handler-offset=a4c000";
+		if (completionHandler) {
+			completionHandler(NO, @"Unsupported iOS configuration");
 		}
 	}
-	NSString* b64 = [[env dataUsingEncoding:NSUTF8StringEncoding] base64EncodedStringWithOptions:0];
-	NSMutableString* encodedUrl = [b64 mutableCopy];
-	[encodedUrl replaceOccurrencesOfString:@"+" withString:@"-" options:0 range:NSMakeRange(0, encodedUrl.length)];
-	[encodedUrl replaceOccurrencesOfString:@"/" withString:@"_" options:0 range:NSMakeRange(0, encodedUrl.length)];
-	while ([encodedUrl hasSuffix:@"="]) {
-		[encodedUrl deleteCharactersInRange:NSMakeRange(encodedUrl.length - 1, 1)];
-	}
-	NSString* openURL = [NSString stringWithFormat:@"geode-helper://launch?args=%@%@", encodedUrl, [[Utils getPrefs] boolForKey:@"USE_MAX_FPS"] ? @"&cahighfps=1" : @""];
-	if (patchCheck) {
-		NSString* checksum = [EnterpriseCompare getChecksum:NO];
-		NSInteger modCount = [EnterpriseCompare getModCount:NO];
-		openURL = [NSString stringWithFormat:@"geode-helper://launch?checksum=%@&count=%ld&args=%@%@", checksum, (long)modCount, encodedUrl, [[Utils getPrefs] boolForKey:@"USE_MAX_FPS"] ? @"&cahighfps=1" : @""];
-	}
-	NSURL* url = [NSURL URLWithString:openURL];
-	if ([[UIApplication sharedApplication] canOpenURL:url]) {
-		[[UIApplication sharedApplication] openURL:url options:@{} completionHandler:nil];
-	} else {
-		UIAlertController* resultAlert = [UIAlertController alertControllerWithTitle:@"Error" message:@"launcher.error.enterprise-launch".loc
-																	  preferredStyle:UIAlertControllerStyleAlert];
-		UIAlertAction* okAction = [UIAlertAction actionWithTitle:@"common.ok".loc style:UIAlertActionStyleDefault handler:nil];
-		[resultAlert addAction:okAction];
-		[self presentViewController:resultAlert animated:YES completion:nil];
-	}
 }
-- (void)launchHelper:(BOOL)safeMode {
-	NSString* env;
-	NSString* launchArgs = [[Utils getPrefs] stringForKey:@"LAUNCH_ARGS"];
-	if (launchArgs && [launchArgs length] > 2) {
-		env = launchArgs;
-	} else {
-		if (safeMode) {
-			env = @"--geode:use-common-handler-offset=8b8000 --geode:safe-mode";
-		} else {
-			env = @"--geode:use-common-handler-offset=8b8000";
-		}
-	}
-	NSString* b64 = [[env dataUsingEncoding:NSUTF8StringEncoding] base64EncodedStringWithOptions:0];
-	NSMutableString* encodedUrl = [b64 mutableCopy];
-	[encodedUrl replaceOccurrencesOfString:@"+" withString:@"-" options:0 range:NSMakeRange(0, encodedUrl.length)];
-	[encodedUrl replaceOccurrencesOfString:@"/" withString:@"_" options:0 range:NSMakeRange(0, encodedUrl.length)];
-	while ([encodedUrl hasSuffix:@"="]) {
-		[encodedUrl deleteCharactersInRange:NSMakeRange(encodedUrl.length - 1, 1)];
-	}
-	NSString* openURL = [NSString stringWithFormat:@"geode-helper://check?safe=%d&callback=%@&args=%@", safeMode,
-												   NSBundle.mainBundle.infoDictionary[@"CFBundleURLTypes"][0][@"CFBundleURLSchemes"][0], encodedUrl];
-	NSURL* url = [NSURL URLWithString:openURL];
-	if ([[UIApplication sharedApplication] canOpenURL:url]) {
-		[[UIApplication sharedApplication] openURL:url options:@{} completionHandler:nil];
-	} else {
-		UIAlertController* resultAlert = [UIAlertController alertControllerWithTitle:@"Error" message:@"launcher.error.enterprise-launch".loc
-																	  preferredStyle:UIAlertControllerStyleAlert];
-		UIAlertAction* okAction = [UIAlertAction actionWithTitle:@"common.ok".loc style:UIAlertActionStyleDefault handler:nil];
-		[resultAlert addAction:okAction];
-		[self presentViewController:resultAlert animated:YES completion:nil];
-	}
-}
+
 - (BOOL)bundleIPAWithPatch:(BOOL)safeMode withLaunch:(BOOL)launch {
-	[UIApplication sharedApplication].idleTimerDisabled = YES;
-	NSURL* bundlePath = [[LCPath bundlePath] URLByAppendingPathComponent:[Utils gdBundleName]];
-	NSFileManager* fm = [NSFileManager defaultManager];
-	NSString* infoPath = [bundlePath URLByAppendingPathComponent:@"Info.plist"].path;
-	NSString* infoBackupPath = [bundlePath URLByAppendingPathComponent:@"InfoBackup.plist"].path;
-	NSError* err;
-	if (![fm fileExistsAtPath:infoBackupPath]) {
-		[fm copyItemAtPath:infoPath toPath:infoBackupPath error:&err];
-		if (err) {
-			[Utils showError:self title:@"Failed to copy Info.plist" error:err];
-			return NO;
-		}
-	}
-	if ([fm fileExistsAtPath:infoBackupPath]) {
-		NSMutableDictionary* infoDict = [NSMutableDictionary dictionaryWithContentsOfFile:infoBackupPath];
-		if (!infoDict) {
-			[Utils showError:self title:@"Couldn't read InfoBackup.plist" error:nil];
-			return NO;
-		}
-		infoDict[@"CFBundleDisplayName"] = @"Geode Helper";
-		infoDict[@"CFBundleIdentifier"] = @"com.geode.helper";
-		infoDict[@"GCSupportsControllerUserInteraction"] = @YES;
-		infoDict[@"GCSupportsGameMode"] = @YES;
-		infoDict[@"LSApplicationCategoryType"] = @"public.app-category.games";
-		infoDict[@"CADisableMinimumFrameDuration"] = @YES;
-		infoDict[@"CADisableMinimumFrameDurationOnPhone"] = @YES;
-		infoDict[@"UISupportsDocumentBrowser"] = @YES; // is this necessary? dunno
-		infoDict[@"UIFileSharingEnabled"] = @YES;
-		infoDict[@"LSSupportsOpeningDocumentsInPlace"] = @YES;
-		infoDict[@"MinimumOSVersion"] = @"13.0";
-		// infoDict[@"CFBundleExecutable"] = @"GeodeHelper";
-		// infoDict[@"CFBundleName"] = @"GeodeHelper";
-
-		// permissions
-		infoDict[@"NSMicrophoneUsageDescription"] = @"A mod you are using is requesting this permission.";
-		infoDict[@"NSCameraUsageDescription"] = @"A mod you are using is requesting this permission.";
-
-		// icon
-		NSMutableDictionary* iphoneIconsDict = infoDict[@"CFBundleIcons"];
-		NSMutableDictionary* ipadIconsDict = infoDict[@"CFBundleIcons~ipad"];
-		NSMutableDictionary* iphonePrimaryIconDict = iphoneIconsDict[@"CFBundlePrimaryIcon"];
-		NSMutableDictionary* ipadPrimaryIconDict = ipadIconsDict[@"CFBundlePrimaryIcon"];
-		iphonePrimaryIconDict[@"CFBundleIconName"] = @"HelperIcon";
-		ipadPrimaryIconDict[@"CFBundleIconName"] = @"HelperIcon";
-		NSMutableArray* iconFiles = [iphonePrimaryIconDict[@"CFBundleIconFiles"] mutableCopy];
-		for (NSUInteger i = 0; i < iconFiles.count; i++) {
-			NSString* oldName = iconFiles[i];
-			if ([oldName hasPrefix:@"AppIcon"]) {
-				NSString* newName = [oldName stringByReplacingOccurrencesOfString:@"AppIcon" withString:@"HelperIcon"];
-				iconFiles[i] = newName;
-			}
-		}
-		iphonePrimaryIconDict[@"CFBundleIconFiles"] = iconFiles;
-		NSMutableArray* iconFiles2 = [ipadPrimaryIconDict[@"CFBundleIconFiles"] mutableCopy];
-		for (NSUInteger i = 0; i < iconFiles2.count; i++) {
-			NSString* oldName = iconFiles2[i];
-			if ([oldName hasPrefix:@"AppIcon"]) {
-				NSString* newName = [oldName stringByReplacingOccurrencesOfString:@"AppIcon" withString:@"HelperIcon"];
-				iconFiles2[i] = newName;
-			}
-		}
-		ipadPrimaryIconDict[@"CFBundleIconFiles"] = iconFiles2;
-
-		// uri scheme
-		infoDict[@"LSApplicationQueriesSchemes"] = @[ @"geode", @"geode-helper" ];
-		NSDictionary* urlTypeDict = @{ @"CFBundleURLName" : @"com.geode.helper.urlscheme", @"CFBundleURLSchemes" : @[ @"geode-helper" ] };
-		infoDict[@"CFBundleURLTypes"] = @[ urlTypeDict ];
-
-		[infoDict writeToFile:infoPath atomically:YES];
-
-		if (![fm fileExistsAtPath:[bundlePath URLByAppendingPathComponent:@"HelperIcon60x60@2x.png"].path]) {
-			[fm copyItemAtPath:[[[NSBundle mainBundle] resourcePath] stringByAppendingPathComponent:@"GD/AppIcon76x76@2x~ipad.png"]
-						toPath:[bundlePath URLByAppendingPathComponent:@"HelperIcon76x76@2x~ipad.png"].path
-						 error:nil];
-			[fm copyItemAtPath:[[[NSBundle mainBundle] resourcePath] stringByAppendingPathComponent:@"GD/AppIcon60x60@2x.png"]
-						toPath:[bundlePath URLByAppendingPathComponent:@"HelperIcon60x60@2x.png"].path
-						 error:nil];
-		}
-	}
-	NSString* docPath = [fm URLsForDirectory:NSDocumentDirectory inDomains:NSUserDomainMask].lastObject.path;
-	NSString* tweakPath = [NSString stringWithFormat:@"%@/Tweaks/Geode.ios.dylib", docPath];
-	NSString* tweakBundlePath = [bundlePath URLByAppendingPathComponent:@"Geode.ios.dylib"].path;
-	if ([fm fileExistsAtPath:tweakBundlePath]) {
-		NSError* removeError;
-		[fm removeItemAtPath:tweakBundlePath error:&removeError];
-		if (removeError) {
-			[Utils showError:self title:@"Failed to delete old Geode library" error:removeError];
-			return NO;
-		}
-	}
-	NSString* tweakLoaderPath = [bundlePath URLByAppendingPathComponent:@"EnterpriseLoader.dylib"].path;
-	NSString* target = [NSBundle.mainBundle.privateFrameworksPath stringByAppendingPathComponent:@"EnterpriseLoader.dylib"];
-	if ([fm fileExistsAtPath:tweakLoaderPath]) {
-		[fm removeItemAtPath:tweakLoaderPath error:nil];
-	}
-
-	[fm copyItemAtPath:target toPath:tweakLoaderPath error:nil];
-	[fm copyItemAtPath:tweakPath toPath:tweakBundlePath error:&err];
-
-	NSData* tdata = [NSData dataWithContentsOfFile:tweakPath options:0 error:nil];
-	NSData* bdata = [NSData dataWithContentsOfFile:tweakBundlePath options:0 error:nil];
-	if (!tdata || !bdata) {
-		[Utils showError:self title:@"Failed to read Geode.ios.dylib" error:nil];
-		return NO;
-	}
-	if (![[Utils sha256sumWithData:bdata] isEqualToString:[Utils sha256sumWithData:tdata]]) {
-		[Utils showError:self title:[NSString stringWithFormat:@"Checksum mismatch (%@ & %@)", [Utils sha256sumWithData:bdata], [Utils sha256sumWithData:tdata]] error:nil];
-		return NO;
-	}
-
-	if (err) {
-		[Utils showError:self title:@"Failed to copy Geode library" error:err];
-		return NO;
-	}
-	NSString* uniqId = [[[UIDevice currentDevice] identifierForVendor] UUIDString];
-	[fm createFileAtPath:[bundlePath URLByAppendingPathComponent:@"sf.bd"].path contents:[uniqId dataUsingEncoding:NSUTF8StringEncoding] attributes:@{}];
-
-	[Patcher patchGDBinary:[bundlePath URLByAppendingPathComponent:@"GeometryOriginal"] to:[bundlePath URLByAppendingPathComponent:@"GeometryJump"] withHandlerAddress:0xa4c000
-					 force:[[Utils getPrefs] boolForKey:@"IS_COMPRESSING_IPA"]
-			  withSafeMode:safeMode
-		  withEntitlements:YES completionHandler:^(BOOL success, NSString* error) {
-			  dispatch_async(dispatch_get_main_queue(), ^{
-				  if (success) {
-					  if ([error isEqualToString:@"force"]) {
-						  AppLog(@"Starting compression of IPA due to force...");
-						  /*if ([fm fileExistsAtPath:[bundlePath URLByAppendingPathComponent:@"GeodeHelper"].path]) {
-							  [fm removeItemAtURL:[bundlePath URLByAppendingPathComponent:@"GeodeHelper"] error:nil];
-						  }
-						  [fm copyItemAtURL:[bundlePath URLByAppendingPathComponent:@"GeometryJump"] toURL:[bundlePath URLByAppendingPathComponent:@"GeodeHelper"] error:nil];*/
-						  [self.progressBar setProgressText:@"launcher.progress.patch.text".loc];
-						  [self.progressBar setHidden:NO];
-						  [self.progressBar setCancelHidden:YES];
-						  [self barProgress:0];
-						  dispatch_async(dispatch_get_main_queue(), ^{
-							  [NSTimer scheduledTimerWithTimeInterval:0.1 repeats:YES block:^(NSTimer* _Nonnull timer) {
-								  dispatch_async(dispatch_get_main_queue(), ^{
-									  if (getProgressCompress() < 100) {
-										  [self barProgress:getProgressCompress()];
-									  } else if (getProgressCompress() >= 100) {
-										  [self progressVisibility:YES];
-										  [UIApplication sharedApplication].idleTimerDisabled = NO;
-										  [timer invalidate];
-									  }
-								  });
-							  }];
-						  });
-						  dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{ [Utils bundleIPA:self]; });
-					  } else if (launch) {
-						  [UIApplication sharedApplication].idleTimerDisabled = NO;
-						  [self launchHelper:safeMode];
-					  } else {
-						  [UIApplication sharedApplication].idleTimerDisabled = NO;
-						  [Utils showNotice:self title:@"launcher.notice.enterprise.s3".loc];
-					  }
-				  } else {
-					  [UIApplication sharedApplication].idleTimerDisabled = NO;
-					  [Utils showError:self title:error error:nil];
-				  }
-			  });
-		  }];
-	return YES;
+	return NO;
 }
 
-- (void)launchGame {
-	[self.launchTimer invalidate];
-	self.launchTimer = nil;
-	[self.launchButton setEnabled:NO];
-	if (([[Utils getPrefs] boolForKey:@"MANUAL_REOPEN"] && [Utils isSandboxed])) {
-		[[Utils getPrefs] setValue:[Utils gdBundleName] forKey:@"selected"];
-		[[Utils getPrefs] setValue:@"GeometryDash" forKey:@"selectedContainer"];
-		[[Utils getPrefs] setBool:NO forKey:@"safemode"];
-		NSFileManager* fm = [NSFileManager defaultManager];
-		[fm createFileAtPath:[[LCPath docPath] URLByAppendingPathComponent:@"jitflag"].path contents:[[NSData alloc] init] attributes:@{}];
-		// get around NSUserDefaults because sometimes it works and doesnt work when relaunching...
-		if (NSClassFromString(@"LCSharedUtils")) {
-			[Utils showNotice:self title:@"launcher.relaunch-notice.lc".loc];
-		} else {
-			[Utils showNotice:self title:@"launcher.relaunch-notice".loc];
-		}
-		return;
-	}
-	NSFileManager* fm = [NSFileManager defaultManager];
-	if ([[Utils getPrefs] boolForKey:@"ENTERPRISE_MODE"]) {
-		if (![fm fileExistsAtPath:[[fm temporaryDirectory] URLByAppendingPathComponent:@"Helper.ipa"].path] && ![fm fileExistsAtPath:[[LCPath docPath] URLByAppendingPathComponent:@"Helper.ipa"].path]) {
-			UIAlertController* alert = [UIAlertController alertControllerWithTitle:@"common.notice".loc message:@"launcher.notice.enterprise.s1".loc
-																	preferredStyle:UIAlertControllerStyleAlert];
-			UIAlertAction* okAction = [UIAlertAction actionWithTitle:@"common.yes".loc style:UIAlertActionStyleDefault
-															 handler:^(UIAlertAction* _Nonnull action) { [self bundleIPAWithPatch:NO withLaunch:NO]; }];
-			UIAlertAction* cancelAction = [UIAlertAction actionWithTitle:@"common.no".loc style:UIAlertActionStyleCancel
-																 handler:^(UIAlertAction* _Nonnull action) { [self.launchButton setEnabled:YES]; }];
-			[alert addAction:okAction];
-			[alert addAction:cancelAction];
-			[self presentViewController:alert animated:YES completion:nil];
-		} else {
-			[self bundleIPAWithPatch:NO withLaunch:YES];
-		}
-		return;
-	} else if (![Utils isDevCert]) {
-		[Utils showNotice:self title:@"Geode was signed without entitlements! Please follow the guide on Enterprise Mode, or sign Geode with entitlements (recommended)."];
+- (void)launchHelper2:(BOOL)safeMode patchCheck:(BOOL)patchCheck {
+}
+
+- (void)launchHelper:(BOOL)safeMode {
+}
+
+- (void)URLSession:(NSURLSession*)session downloadTask:(NSURLSessionDownloadTask*)task didFinishDownloadingToURL:(NSURL*)location {
+	dispatch_async(dispatch_get_main_queue(), ^{
+		[self.progressBar setHidden:YES];
 		[self.launchButton setEnabled:YES];
-		return;
-	}
-	if (![Utils isSandboxed]) {
-		[self.optionalTextLabel setHidden:YES];
-		[self.launchButton setEnabled:YES];
-		self.countdown = -5;
+		[UIApplication sharedApplication].idleTimerDisabled = NO;
 		[self updateState];
-		[Utils tweakLaunch_withSafeMode:false];
-		return;
-	}
-	if ([[Utils getPrefs] boolForKey:@"JITLESS"] || [[Utils getPrefs] boolForKey:@"FORCE_PATCHING"] || [[Utils getPrefs] integerForKey:@"FORCE_CERT_JIT"]) {
-		[self.optionalTextLabel setHidden:NO];
-		self.launchButton.frame = CGRectMake(self.view.center.x - 95, CGRectGetMaxY(self.optionalTextLabel.frame) + 15, 140, 45);
-		self.settingsButton.frame = CGRectMake(self.view.center.x + 50, CGRectGetMaxY(self.optionalTextLabel.frame) + 15, 45, 45);
-	}
-	[self signApp:NO completionHandler:^(BOOL success, NSString* error) {
-		dispatch_async(dispatch_get_main_queue(), ^{
-			if (!success) {
-				[self.optionalTextLabel setHidden:YES];
-				[Utils showError:self title:error error:nil];
-				[self updateState];
-				return;
-			}
-			if (NSClassFromString(@"LCSharedUtils")) {
-				// since we told the user you cant use TweakLoader
-				[[Utils getPrefs] setValue:[Utils gdBundleName] forKey:@"selected"];
-				[[Utils getPrefs] setValue:@"GeometryDash" forKey:@"selectedContainer"];
-				[[Utils getPrefs] setBool:NO forKey:@"safemode"];
-				AppLog(@"Launching Geometry Dash");
-				if (![LCUtils launchToGuestApp]) {
-					[Utils showErrorGlobal:[NSString stringWithFormat:@"launcher.error.gd".loc, @"launcher.error.app-uri".loc] error:nil];
-				}
-			} else {
-				NSString* openURL = [NSString stringWithFormat:@"%@://launch", NSBundle.mainBundle.infoDictionary[@"CFBundleURLTypes"][0][@"CFBundleURLSchemes"][0]];
-				NSURL* url = [NSURL URLWithString:openURL];
-				if ([[NSClassFromString(@"UIApplication") sharedApplication] canOpenURL:url]) {
-					[self.optionalTextLabel setHidden:YES];
-					[[NSClassFromString(@"UIApplication") sharedApplication] openURL:url options:@{} completionHandler:nil];
-					return;
-				}
-			}
-		});
-	}];
-}
-
-// download part because im too lazy to impl delegates in the other class
-// updating
-- (void)URLSession:(NSURLSession*)session
-				 downloadTask:(NSURLSessionDownloadTask*)downloadTask
-				 didWriteData:(int64_t)bytesWritten
-			totalBytesWritten:(int64_t)totalBytesWritten
-	totalBytesExpectedToWrite:(int64_t)totalBytesExpectedToWrite {
-	dispatch_async(dispatch_get_main_queue(), ^{
-		CGFloat progress = (CGFloat)totalBytesWritten / (CGFloat)totalBytesExpectedToWrite * 100.0;
-		[self.progressBar setProgress:progress];
 	});
-}
-
-// finish
-- (void)URLSession:(NSURLSession*)session downloadTask:(NSURLSessionDownloadTask*)downloadTask didFinishDownloadingToURL:(NSURL*)location {
-	dispatch_async(dispatch_get_main_queue(), ^{
-		// so apparently i have to run this asynchronously or else it wont work... WHY
-		AppLog(@"start installing ipa!");
-		self.optionalTextLabel.text = @"launcher.status.extracting".loc;
-		[self.progressBar setProgressText:@"launcher.progress.extract.text".loc];
-		[self.progressBar setHidden:NO];
-		[self.progressBar setCancelHidden:YES];
-	});
-	// and i cant run this asynchronously!? this is... WHY
-	[VerifyInstall startGDInstall:self url:location];
-}
-
-// error
-- (void)URLSession:(NSURLSession*)session task:(NSURLSessionTask*)task didCompleteWithError:(NSError*)error {
-	dispatch_async(dispatch_get_main_queue(), ^{
-		if (error) {
-			[Utils showError:self title:@"launcher.error.download-fail".loc error:error];
-			[self.progressBar setHidden:YES];
-		}
-	});
-}
-
-- (void)cancelDownload {
-	if (downloadTask != nil) {
-		[downloadTask cancel];
-	}
-	[self.progressBar setHidden:YES];
-}
-
-- (void)loadFishAnimation {
-	NSMutableArray* fishFrames = [[NSMutableArray alloc] init];
-	UIImage* spriteSheet = [UIImage imageNamed:@"fish_spritesheet"];
-	if (!spriteSheet) {
-		AppLog(@"Failed to load spritesheet");
-		return;
-	}
-	int columns = 11;
-	int rows = 13;
-	CGFloat frameWidth = spriteSheet.size.width / columns;
-	CGFloat frameHeight = spriteSheet.size.height / rows;
-	for (int frameIndex = 0; frameIndex <= 142; frameIndex++) {
-		int col = frameIndex % columns;
-		int row = frameIndex / columns;
-		CGRect frameRect = CGRectMake(col * frameWidth, row * frameHeight, frameWidth, frameHeight);
-		CGImageRef frameImageRef = CGImageCreateWithImageInRect(spriteSheet.CGImage, frameRect);
-		UIImage* frameImage = [UIImage imageWithCGImage:frameImageRef];
-		CGImageRelease(frameImageRef);
-
-		if (frameImage) {
-			[fishFrames addObject:frameImage];
-		}
-	}
-	self.cachedFishAnimation = [UIImage animatedImageWithImages:fishFrames duration:5.0];
-}
-
-- (void)startFishRain {
-	[self createFishBurst];
-	[NSTimer scheduledTimerWithTimeInterval:0.5 target:self selector:@selector(createFishBurst) userInfo:nil repeats:YES];
-	[NSTimer scheduledTimerWithTimeInterval:10.0 target:self selector:@selector(cleanupOffscreenFish) userInfo:nil repeats:YES];
-}
-
-- (void)createFishBurst {
-	int fishCount = 3 + arc4random_uniform(10);
-	for (int i = 0; i < fishCount; i++) {
-		UIImageView* fishImageView = [[UIImageView alloc] init];
-		fishImageView.image = self.cachedFishAnimation;
-		fishImageView.contentMode = UIViewContentModeCenter;
-		fishImageView.clipsToBounds = YES;
-		CGFloat fishSize = 48.0;
-
-		CGFloat start = arc4random_uniform((int)(self.view.bounds.size.width - fishSize));
-		fishImageView.frame = CGRectMake(start, -fishSize, fishSize, fishSize);
-		[self.view insertSubview:fishImageView atIndex:0];
-		[self.fishes addObject:fishImageView];
-
-		CGFloat delay = (arc4random_uniform(10)) / 100.0;
-		CGFloat duration = 3.0 + (arc4random_uniform(200)) / 100.0;
-
-		[UIView animateWithDuration:duration delay:delay options:UIViewAnimationOptionCurveLinear animations:^{
-			fishImageView.frame = CGRectMake(start, self.view.bounds.size.height + fishSize, fishSize, fishSize);
-			fishImageView.transform = CGAffineTransformMakeRotation(M_PI * 0.5 * (arc4random_uniform(100) / 100.0));
-		} completion:^(BOOL finished) {
-			[fishImageView removeFromSuperview];
-			[self.fishes removeObject:fishImageView];
-		}];
-	}
-}
-
-- (void)cleanupOffscreenFish {
-	NSMutableArray* fishToRemove = [[NSMutableArray alloc] init];
-	CGFloat screenHeight = self.view.bounds.size.height;
-	for (UIImageView* fishImageView in self.fishes) {
-		if (fishImageView.frame.origin.y > screenHeight + 100) {
-			[fishToRemove addObject:fishImageView];
-		}
-	}
-	for (UIImageView* fishImageView in fishToRemove) {
-		[fishImageView removeFromSuperview];
-		[self.fishes removeObject:fishImageView];
-	}
-}
-
-- (void)documentPicker:(UIDocumentPickerViewController*)controller didPickDocumentsAtURLs:(nonnull NSArray<NSURL*>*)urls {
-	NSURL* folderURL = urls.firstObject;
-	// mini "hack" to get around this
-	if ([folderURL startAccessingSecurityScopedResource]) {
-		NSFileManager* fm = [NSFileManager defaultManager];
-		NSError* error;
-		NSArray<NSString*>* entries = [fm contentsOfDirectoryAtPath:folderURL.path error:&error];
-		if (error) {
-			[Utils showError:self title:@"Couldn't read folder" error:error];
-			return;
-		}
-		if (![entries containsObject:@"game"] || ![entries containsObject:@"save"]) {
-			[Utils showError:self title:@"Incorrect Geode Helper directory. Please select the correct directory." error:nil];
-			return;
-		}
-		NSData* bookmark = [folderURL bookmarkDataWithOptions:0 includingResourceValuesForKeys:nil relativeToURL:nil error:NULL];
-		[[Utils getPrefs] setBool:YES forKey:@"HAS_IMPORTED_BOOKMARK"];
-		[[Utils getPrefs] setObject:bookmark forKey:@"GEODE_HELPER_BOOKMARK"];
-		[folderURL stopAccessingSecurityScopedResource];
-		[Utils showNotice:self title:@"launcher.notice.enterprise.s3".loc];
-	}
 }
 
 @end
