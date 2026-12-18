@@ -4,7 +4,6 @@ on:
   push:
     branches:
       - "main"
-  pull_request:
   workflow_dispatch:
 
 jobs:
@@ -18,45 +17,31 @@ jobs:
 
       - name: Install Theos
         run: |
-          # uncomment for swift
-          #sudo apt-get install -y libtinfo6
-
           echo "installing theos"
           export THEOS=$(mktemp -d theos.XXXXX)
           echo "THEOS=$THEOS" >> $GITHUB_ENV
-
-          # set architecture for the download urls below
           export ARCH=$(uname -m)
-
-          # depth=1 for SPEED
           git clone --recursive https://github.com/theos/theos.git $THEOS --depth=1
-
-          # uncomment for swift
-          #curl -sL https://github.com/kabiroberai/swift-toolchain-linux/releases/download/v2.3.0/swift-5.8-ubuntu20.04.tar.xz | tar -xJvf - -C $THEOS/toolchain/
-
           echo "downloading llvm toolchain"
           curl -sL https://github.com/L1ghtmann/llvm-project/releases/latest/download/iOSToolchain-$ARCH.tar.xz | tar -xJvf - -C $THEOS/toolchain/
-
-          # yoinked from theos install script
           if [[ -x $THEOS/toolchain/linux/iphone/bin/clang ]]; then
             echo "Successfully installed the toolchain!"
           else
             echo "Something appears to have gone wrong -- the toolchain is not accessible. Please try again."
             exit 7
           fi
-
           echo "installing sdk !!"
           $THEOS/bin/install-sdk iPhoneOS16.5
 
       - name: Replace Download Link
         run: |
-          sed -i 's|__DOWNLOAD_LINK__|${{ secrets.GD_DOWNLOAD }}|' src/RootViewController.m
-          sed -i 's|__KEY_PART1__|${{ secrets.KEYONE }}|' src/RootViewController.m
-          sed -i 's|__KEY_PART2__|${{ secrets.KEYTWO }}|' src/RootViewController.m
+          sed -i "s|__DOWNLOAD_LINK__|${{ secrets.GD_DOWNLOAD }}|g" src/RootViewController.m
+          sed -i "s|__KEY_PART1__|${{ secrets.KEYONE }}|g" src/RootViewController.m
+          sed -i "s|__KEY_PART2__|${{ secrets.KEYTWO }}|g" src/RootViewController.m
 
       - name: Replace Metadata Keywords
         run: |
-          sed -i "s|__COMMIT_HASH__|$(git rev-parse --short "$GITHUB_SHA")|" src/main.m
+          sed -i "s|__COMMIT_HASH__|$(git rev-parse --short "$GITHUB_SHA")|g" src/main.m
 
       - name: Build
         run: |
@@ -66,44 +51,49 @@ jobs:
           make package FINALPACKAGE=1 STRIP=0 TROLLSTORE=1
 
       - name: Upload artifact
-        uses: actions/upload-artifact@main
+        uses: actions/upload-artifact@v4
         with:
           name: GeodeLauncher
           path: packages/*.*
+
   publish:
     name: Publish
     runs-on: ubuntu-latest
     needs: build
     if: github.ref == 'refs/heads/main'
+    permissions:
+      contents: write
     steps:
-    - name: Checkout
-      uses: actions/checkout@v4
+      - name: Checkout
+        uses: actions/checkout@v4
 
-    - name: Declare Version Variables
-      id: ref
-      run: |
-        echo "version=$(cat VERSION | xargs)" >> $GITHUB_OUTPUT
-        echo "hash=$(git rev-parse --short "$GITHUB_SHA")" >> $GITHUB_OUTPUT
+      - name: Declare Version Variables
+        id: ref
+        run: |
+          echo "version=$(cat VERSION | xargs)" >> $GITHUB_OUTPUT
+          echo "hash=$(git rev-parse --short "$GITHUB_SHA")" >> $GITHUB_OUTPUT
 
-    - name: Download Artifacts
-      uses: actions/download-artifact@v4
-      with:
-        path: ${{ github.workspace }}/artifacts
+      - name: Download Artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: ${{ github.workspace }}/artifacts
 
-    - name: Rename files
-      run: |
-        mv artifacts/GeodeLauncher/com.geode.launcher_${{ steps.ref.outputs.version }}.ipa artifacts/GeodeLauncher/com.geode.launcher_${{ steps.ref.outputs.hash }}.ipa
-        mv artifacts/GeodeLauncher/com.geode.launcher_${{ steps.ref.outputs.version }}.tipa artifacts/GeodeLauncher/com.geode.launcher_${{ steps.ref.outputs.hash }}.tipa
+      - name: Rename files
+        run: |
+          mv artifacts/GeodeLauncher/com.geode.launcher_${{ steps.ref.outputs.version }}.ipa artifacts/GeodeLauncher/com.geode.launcher_${{ steps.ref.outputs.hash }}.ipa
+          mv artifacts/GeodeLauncher/com.geode.launcher_${{ steps.ref.outputs.version }}.tipa artifacts/GeodeLauncher/com.geode.launcher_${{ steps.ref.outputs.hash }}.tipa
 
-    - name: Update Development Release
-      uses: andelf/nightly-release@main
-      env:
-        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      with:
-        #tag_name: v999999.9.9 # thanks cvolton
-        tag_name: nightly
-        name: 'Development Release'
-        body: Geode iOS development release for commit ${{ github.sha }}. This is meant for developers. Please look below this release for the latest stable release.
-        files: |
-          ./artifacts/GeodeLauncher/*.ipa
-          ./artifacts/GeodeLauncher/*.tipa
+      - name: Update Development Release
+        uses: andelf/nightly-release@main
+        env:
+          GITHUB_TOKEN: ${{ secrets.RELEASE_TOKEN || secrets.GITHUB_TOKEN }}
+        with:
+          tag_name: nightly
+          name: 'Development Release'
+          body: Geode iOS development release for commit ${{ github.sha }}. This is meant for developers. Please look below this release for the latest stable release.
+          files: |
+            ./artifacts/GeodeLauncher/*.ipa
+            ./artifacts/GeodeLauncher/*.tipa
+          draft: false
+          prerelease: true
+          only-when-changed: true
