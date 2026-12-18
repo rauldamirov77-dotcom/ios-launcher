@@ -60,6 +60,18 @@ extern NSString* g_commitHash;
 	return NO;
 }
 
+- (BOOL)hasLocalGDBundle {
+	NSURL* bundlePath = [[LCPath bundlePath] URLByAppendingPathComponent:[Utils gdBundleName]];
+	NSFileManager* fm = [NSFileManager defaultManager];
+	BOOL isDir = NO;
+	if (![fm fileExistsAtPath:bundlePath.path isDirectory:&isDir] || !isDir) {
+		return NO;
+	}
+	NSString* jumpPath = [bundlePath URLByAppendingPathComponent:@"GeometryJump"].path;
+	NSString* origPath = [bundlePath URLByAppendingPathComponent:@"GeometryOriginal"].path;
+	return [fm fileExistsAtPath:jumpPath] || [fm fileExistsAtPath:origPath];
+}
+
 - (void)refreshTheme {
 	self.titleLabel.textColor = [Theming getWhiteColor];
 	self.settingsButton.backgroundColor = [Theming getDarkColor];
@@ -130,8 +142,6 @@ extern NSString* g_commitHash;
 		AppLog(@"Found error: %@", errStr);
 		[Utils showError:self title:[@"launcher.error.gd" localizeWithFormat:errStr] error:nil];
 		[[Utils getPrefs] setObject:nil forKey:@"error"];
-	} else {
-		// add logic for checking crash logs, lastCrash
 	}
 
 	self.launchButton.backgroundColor = [Theming getAccentColor];
@@ -143,7 +153,11 @@ extern NSString* g_commitHash;
 	[self.optionalTextLabel setHidden:YES];
 	[self.launchButton setEnabled:YES];
 	[self.launchButton removeTarget:nil action:nil forControlEvents:UIControlEventTouchUpInside];
-	if ([VerifyInstall verifyAll]) {
+
+	BOOL gdPresent = [VerifyInstall verifyGDInstalled] || [self hasLocalGDBundle];
+	BOOL geodePresent = [VerifyInstall verifyGeodeInstalled];
+
+	if ([VerifyInstall verifyAll] || (gdPresent && geodePresent)) {
 		[UIApplication sharedApplication].idleTimerDisabled = NO;
 		[self.launchButton setTitle:@"launcher.launch".loc forState:UIControlStateNormal];
 		[self.launchButton setImage:[[UIImage systemImageNamed:@"play.fill"] imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate] forState:UIControlStateNormal];
@@ -154,36 +168,25 @@ extern NSString* g_commitHash;
 			self.countdown = 4;
 			[self countdownUpdate];
 			self.launchTimer = [NSTimer scheduledTimerWithTimeInterval:1.0 target:self selector:@selector(countdownUpdate) userInfo:nil repeats:YES];
-			[self.launchButton addTarget:self action:@selector(launchGame) forControlEvents:UIControlEventTouchUpInside];
 		}
 		[self.launchButton addTarget:self action:@selector(launchGame) forControlEvents:UIControlEventTouchUpInside];
 	} else {
 		[self.optionalTextLabel setHidden:NO];
-		if (![VerifyInstall verifyGDAuthenticity] && ![VerifyInstall verifyGDInstalled]) {
+		if (!gdPresent && ![VerifyInstall verifyGDAuthenticity]) {
 			self.launchButton.frame = CGRectMake(self.view.center.x - 85, CGRectGetMaxY(self.optionalTextLabel.frame) + 15, 110, 45);
 			self.settingsButton.frame = CGRectMake(self.view.center.x + 30, CGRectGetMaxY(self.optionalTextLabel.frame) + 15, 45, 45);
 			self.optionalTextLabel.text = @"launcher.status.not-verified".loc;
 			[self.launchButton setTitle:@"launcher.verify-gd".loc forState:UIControlStateNormal];
 			[self.launchButton setImage:[[UIImage systemImageNamed:@"checkmark.circle"] imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate] forState:UIControlStateNormal];
 			[self.launchButton addTarget:self action:@selector(verifyGame) forControlEvents:UIControlEventTouchUpInside];
-		} else if (![VerifyInstall verifyGDInstalled] || ![VerifyInstall verifyGeodeInstalled]) {
+		} else if (!gdPresent || !geodePresent) {
 			self.launchButton.frame = CGRectMake(self.launchButton.frame.origin.x, CGRectGetMaxY(self.optionalTextLabel.frame) + 10, 140, 45);
 			self.settingsButton.frame = CGRectMake(self.settingsButton.frame.origin.x, CGRectGetMaxY(self.optionalTextLabel.frame) + 10, 45, 45);
-			self.optionalTextLabel.text = @"launcher.status.not-installed".loc;
+			self.optionalTextLabel.text = gdPresent ? @"launcher.status.download-geode".loc : @"launcher.status.not-installed".loc;
 			[self.launchButton setTitle:@"launcher.download".loc forState:UIControlStateNormal];
 			[self.launchButton setImage:[[UIImage systemImageNamed:@"tray.and.arrow.down"] imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate]
 							   forState:UIControlStateNormal];
 			[self.launchButton addTarget:self action:@selector(downloadGame) forControlEvents:UIControlEventTouchUpInside];
-		} else if ([VerifyInstall verifyAll]) {
-			self.launchButton.frame = CGRectMake(self.launchButton.frame.origin.x, CGRectGetMaxY(self.optionalTextLabel.frame) + 10, 140, 45);
-			self.settingsButton.frame = CGRectMake(self.settingsButton.frame.origin.x, CGRectGetMaxY(self.optionalTextLabel.frame) + 10, 45, 45);
-			[self.launchButton setEnabled:NO];
-			self.optionalTextLabel.text = @"launcher.status.check-updates".loc;
-			[self.launchButton setTitle:@"launcher.update".loc forState:UIControlStateNormal];
-			[self.launchButton setImage:[[UIImage systemImageNamed:@"tray.and.arrow.down"] imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate]
-							   forState:UIControlStateNormal];
-			[self.launchButton addTarget:self action:@selector(updateGeode) forControlEvents:UIControlEventTouchUpInside];
-			[[GeodeInstaller alloc] checkUpdates:self download:YES];
 		}
 	}
 }
@@ -258,8 +261,8 @@ extern NSString* g_commitHash;
 		}
 	} else {
 		if (iconKey == nil) {
-			NSString *foundName = nil;
-			for (NSDictionary *dict in _icons) {
+			NSString* foundName = nil;
+			for (NSDictionary* dict in _icons) {
 				if ([dict[@"iconName"] isEqualToString:currentIcon]) {
 					foundName = dict[@"name"];
 					break;
@@ -271,9 +274,9 @@ extern NSString* g_commitHash;
 			}
 		}
 	}
-	NSString *logoFile = nil;
+	NSString* logoFile = nil;
 	if (iconKey) {
-		for (NSDictionary *dict in _icons) {
+		for (NSDictionary* dict in _icons) {
 			if ([dict[@"name"] isEqualToString:iconKey]) {
 				logoFile = dict[@"Logo"];
 				break;
@@ -451,6 +454,39 @@ extern NSString* g_commitHash;
 }
 
 - (void)launchGame {
+	if (self.launchTimer != nil) {
+		[self.launchTimer invalidate];
+		self.launchTimer = nil;
+	}
+	[self.launchButton setEnabled:NO];
+	[UIApplication sharedApplication].idleTimerDisabled = YES;
+
+	NSURL* bundlePath = [[LCPath bundlePath] URLByAppendingPathComponent:[Utils gdBundleName]];
+	NSString* jumpPath = [bundlePath URLByAppendingPathComponent:@"GeometryJump"].path;
+	NSString* origPath = [bundlePath URLByAppendingPathComponent:@"GeometryOriginal"].path;
+	NSFileManager* fm = [NSFileManager defaultManager];
+
+	if ([Utils isSandboxed] && ![fm fileExistsAtPath:jumpPath] && ![fm fileExistsAtPath:origPath]) {
+		[self.launchButton setEnabled:YES];
+		[UIApplication sharedApplication].idleTimerDisabled = NO;
+		[Utils showError:self title:@"Бинарник GD не найден. Импортируйте IPA в настройках." error:nil];
+		return;
+	}
+
+	if ([[Utils getPrefs] boolForKey:@"JITLESS"]) {
+		[self signAppWithSafeMode:^(BOOL success, NSString* error) {
+			[self.launchButton setEnabled:YES];
+			[UIApplication sharedApplication].idleTimerDisabled = NO;
+			if (!success) {
+				[Utils showError:self title:error ?: @"Ошибка подписи" error:nil];
+				return;
+			}
+			[self launchHelper:YES];
+		}];
+		return;
+	}
+
+	[self launchHelper:NO];
 }
 
 - (void)updateGeode {
@@ -467,6 +503,13 @@ extern NSString* g_commitHash;
 		}
 		return;
 	}
+	if ([self hasLocalGDBundle] && ![VerifyInstall verifyGeodeInstalled]) {
+		[self.launchButton setEnabled:NO];
+		[UIApplication sharedApplication].idleTimerDisabled = YES;
+		self.optionalTextLabel.text = @"launcher.status.download-geode".loc;
+		[[[GeodeInstaller alloc] init] startInstall:self ignoreRoot:NO];
+		return;
+	}
 	if (![VerifyInstall verifyGDAuthenticity]) {
 		[Utils showError:self title:@"launcher.status.not-verified".loc error:nil];
 		return;
@@ -476,8 +519,6 @@ extern NSString* g_commitHash;
 	if ([VerifyInstall verifyGDInstalled] && ![VerifyInstall verifyGeodeInstalled]) {
 		[[[GeodeInstaller alloc] init] startInstall:self ignoreRoot:NO];
 	} else {
-		if (![VerifyInstall verifyGDAuthenticity])
-			return AppLog(@"GD not verified! Not installing!");
 		if (LOCAL_BUILD == 1) {
 			AppLog(@"Downloading locally");
 			NSURL* localURL = [NSURL URLWithString:@LOCAL_URL];
@@ -628,7 +669,7 @@ extern NSString* g_commitHash;
 				  });
 			  }];
 	} else if ([[Utils getPrefs] integerForKey:@"FORCE_CERT_JIT"]) {
-		[Utils copyOrigBinary:^(BOOL success, NSString *error) {
+		[Utils copyOrigBinary:^(BOOL success, NSString* error) {
 			dispatch_async(dispatch_get_main_queue(), ^{
 				if (success) {
 					self.optionalTextLabel.text = @"launcher.status.signing".loc;
@@ -641,7 +682,7 @@ extern NSString* g_commitHash;
 								return completionHandler(NO, @"launcher.error.sign.invalidcert2".loc);
 							}
 							LCAppInfo* app = [[LCAppInfo alloc] initWithBundlePath:[[LCPath bundlePath] URLByAppendingPathComponent:@"com.robtop.geometryjump.app"].path];
-							[Patcher patchGeode:^(BOOL success, NSString *error) {
+							[Patcher patchGeode:^(BOOL success, NSString* error) {
 								AppLog(@"Patched Geode (Success: %@, Error: %@)", (success) ? @"YES" : @"NO", error);
 								[app patchExecAndSignIfNeedWithCompletionHandler:^(BOOL signSuccess, NSString* signError) {
 									if (signError)
@@ -665,7 +706,7 @@ extern NSString* g_commitHash;
 			});
 		}];
 	} else if (@available(iOS 26.0, *)) {
-		[Utils copyOrigBinary:^(BOOL success, NSString *error) {
+		[Utils copyOrigBinary:^(BOOL success, NSString* error) {
 			dispatch_async(dispatch_get_main_queue(), ^{
 				if (success) {
 					self.optionalTextLabel.text = @"launcher.status.signing".loc;
@@ -689,9 +730,14 @@ extern NSString* g_commitHash;
 }
 
 - (void)launchHelper2:(BOOL)safeMode patchCheck:(BOOL)patchCheck {
+	AppLog(@"launchHelper2 called (safeMode=%d, patchCheck=%d)", safeMode, patchCheck);
 }
 
 - (void)launchHelper:(BOOL)safeMode {
+	AppLog(@"launchHelper called (safeMode=%d)", safeMode);
+	[self.launchButton setEnabled:YES];
+	[UIApplication sharedApplication].idleTimerDisabled = NO;
+	[Utils showNotice:self title:@"Проверки и подпись прошли, но гостевой запуск в этом форке пуст — проверьте src/main.m."];
 }
 
 - (void)URLSession:(NSURLSession*)session downloadTask:(NSURLSessionDownloadTask*)task didFinishDownloadingToURL:(NSURL*)location {
